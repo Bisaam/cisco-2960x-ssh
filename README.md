@@ -7,7 +7,8 @@ the script also works on its own.
 It sets the hostname, admin password, domain name, a 2048-bit RSA key, SSH version 2, one user, and an
 IP address on VLAN 1. Remote login then accepts SSH only, so Telnet stops working.
 
-> **Status:** tested against the simulated switch in `tests/`, not yet on real hardware.
+> **Status:** the read-only check works on a real WS-C2960X-48LPD-L with software 15.0(2a)EX5. Making
+> the changes has only been tested against the simulated switch in `tests/` so far.
 
 ## What you need
 
@@ -48,7 +49,13 @@ dry run, and guides you from there.
    python scripts\enable_ssh.py --dry-run
    ```
 
-3. Plug in the cable, close PuTTY, and run it for real. Nothing changes until you type `yes`:
+3. Plug in the cable, close PuTTY, and let the script look at the switch without changing anything:
+
+   ```powershell
+   python scripts\enable_ssh.py --check
+   ```
+
+4. Run it for real. Nothing changes until you type `yes`:
 
    ```powershell
    python scripts\enable_ssh.py

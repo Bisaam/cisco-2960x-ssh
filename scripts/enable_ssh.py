@@ -203,7 +203,7 @@ def password_problem(value: str) -> str | None:
     return None
 
 
-def load_passwords(path: Path) -> Passwords:
+def load_passwords(path: Path, required: bool = True) -> Passwords:
     from_file = read_password_file(path)
     found, problems = {}, []
     for name in (ENABLE_VAR, SSH_VAR, CONSOLE_VAR):
@@ -211,7 +211,7 @@ def load_passwords(path: Path) -> Passwords:
         if value:
             _secrets.add(value)
         problem = password_problem(value)
-        if problem and not (name == CONSOLE_VAR and not value):
+        if problem and (value or (required and name != CONSOLE_VAR)):
             problems.append(f"  - {name} {problem}")
         found[name] = value
     if problems:
@@ -219,7 +219,7 @@ def load_passwords(path: Path) -> Passwords:
             problems.append("  (There is no password file yet. Create it with --make-password-file.)")
         raise Stop("The passwords aren't ready yet:\n" + "\n".join(problems)
                    + f"\nFill them in here, save, and run this again:\n  {path}")
-    if min(len(found[ENABLE_VAR]), len(found[SSH_VAR])) < 8:
+    if required and min(len(found[ENABLE_VAR]), len(found[SSH_VAR])) < 8:
         say("Note: at least one password is shorter than 8 characters. It will work, "
             "but a longer one is safer.")
     return Passwords(found[ENABLE_VAR], found[SSH_VAR], found[CONSOLE_VAR])
@@ -370,7 +370,9 @@ class Console:
     """A conversation with the switch over the serial port."""
 
     SETTLE = 0.3          # a prompt counts once nothing has followed it for this long
-    POKE_EVERY = 5        # press Enter again after this many silent seconds
+    QUICK_ENTERS = 6      # an idle console often needs a few Enters to wake up...
+    QUICK_EVERY = 1       # ...so the first ones follow each other after a second of silence
+    POKE_EVERY = 5        # after those, press Enter again after this many silent seconds
     SILENCE_LIMIT = 180   # give up if the switch never sends a single character
 
     def __init__(self, port, clock=time.monotonic):
@@ -469,6 +471,8 @@ class Console:
         next_note = start + 15
         seen: Counter = Counter()
         username_sent = login_sent = console_sent = False
+        enters = 1
+        received = ""  # the last thing the switch showed, for messages
 
         self._until_quiet(1.0)
         self._send(SAFE_ENTER)
@@ -481,6 +485,7 @@ class Console:
             state = None
             if now - quiet_since >= self.SETTLE:
                 line = last_line(clean(self.buf))
+                received = line or received
                 state = classify(line)
 
             if state is None:
@@ -494,13 +499,20 @@ class Console:
                                "the switch is starting up: wait and run this again.")
                 if now - start > boot_timeout:
                     raise Stop(f"The switch still isn't ready after {boot_timeout / 60:.0f} minutes. "
-                               f"The last thing it showed was:\n  {last_line(clean(self.buf))}")
+                               f"The last thing it showed was:\n  {received}")
                 if now >= next_note:
-                    say(f"      Still waiting, {now - start:.0f} seconds so far. A switch that is "
-                        "starting up can take several minutes.")
+                    if self.bytes_seen:
+                        say(f"      Still waiting, {now - start:.0f} seconds so far. A switch that is "
+                            "starting up can take minutes. The last thing it showed:")
+                        say(f"        {received[:70] or '(blank lines)'}")
+                    else:
+                        say(f"      Still waiting, {now - start:.0f} seconds so far. Nothing has "
+                            "arrived from the switch yet.")
                     next_note = now + 30
-                if now - quiet_since >= self.POKE_EVERY:
-                    self._send(SAFE_ENTER)
+                if now - quiet_since >= (self.QUICK_EVERY if enters < self.QUICK_ENTERS
+                                         else self.POKE_EVERY):
+                    self._send("\r")
+                    enters += 1
                     quiet_since = self.clock()
                 continue
 
@@ -518,6 +530,9 @@ class Console:
                 say("      It says 'Press RETURN to get started'. Pressing Enter.")
                 self._send("\r")
             elif state == "setup_secret":
+                if ask is None:
+                    raise Stop("This software version wants an admin password before it lets anyone "
+                               "in, so a read-only check can't go further. Do a real run instead.")
                 if line.lower().startswith("enter"):
                     say("      This software version wants an admin password before it lets anyone in.")
                     if not ask_yes(ask, "Send it the enable password you prepared?"):
@@ -537,6 +552,9 @@ class Console:
                 if username_sent:
                     raise Stop("The switch refused the username and password. Check the username "
                                f"and {SSH_VAR}.")
+                if not username or not passwords.ssh:
+                    raise Stop("The switch asks for a username and password. Give --username, and "
+                               f"put the password in {SSH_VAR}.")
                 say("      It asks for a login. Sending the SSH username and password.")
                 username_sent = True
                 self._send(username + "\r")
@@ -575,15 +593,16 @@ class Console:
         self._send("\r")
         hit = self._wait(test, 15, 30)
         if hit == "password":
-            self._send(passwords.enable + "\r")
-            hit = self._wait(test, 15, 30)
+            if passwords.enable:
+                self._send(passwords.enable + "\r")
+                hit = self._wait(test, 15, 30)
             if hit == "password":
                 for _ in range(3):  # empty answers bring the > prompt back
                     self._send("\r")
                     if self._wait(test, 15, 30) != "password":
                         break
-                raise Stop("The switch already has an enable password, and it isn't the one in "
-                           f"{ENABLE_VAR}. Put the switch's current one there and try again.")
+                raise Stop("The switch already has an enable password, and "
+                           f"{ENABLE_VAR} is empty or different. Put the switch's current one there and try again.")
         if hit != "#":
             raise Stop("I couldn't get into the switch's admin mode ('enable').")
 
@@ -750,7 +769,7 @@ def check_no_blockers(running: str, username: str) -> None:
     if re.search(r"^aaa new-model", running, re.M):
         raise Stop("This switch uses 'aaa new-model', a different login system in which "
                    "'login local' doesn't work. I changed nothing. Ask whoever set it up.")
-    if re.search(rf"^username {re.escape(username)}\b.* password ", running, re.M):
+    if username and re.search(rf"^username {re.escape(username)}\b.* password ", running, re.M):
         raise Stop(f"The user '{username}' already exists with an older kind of password, and the "
                    "switch refuses to have both kinds. I changed nothing. Choose another username.")
 
@@ -837,17 +856,15 @@ def verify_all(con: Console, ip: str) -> list[str]:
     return problems
 
 
-def configure(con: Console, s: Settings, passwords: Passwords, ask, backup_dir: Path,
-              boot_timeout: float) -> None:
-    def log_in():
-        con.to_privileged(s.username, passwords, ask, boot_timeout)
-        con.command("terminal length 0")
-
+def look(con: Console, username: str, passwords: Passwords, ask, backup_dir: Path,
+         boot_timeout: float) -> Current:
+    """Steps 1 to 4, which only read. ask is None when there is nobody to ask."""
     step(1, "Finding out what the switch is doing",
          "I press Enter and look at what comes back.")
     step(2, "Entering admin mode",
          "'enable' unlocks all commands. 'terminal length 0' stops the switch pausing on long output.")
-    log_in()
+    con.to_privileged(username, passwords, ask, boot_timeout)
+    con.command("terminal length 0")
     say("      Ready.")
 
     step(3, "Checking the software",
@@ -858,7 +875,9 @@ def configure(con: Console, s: Settings, passwords: Passwords, ask, backup_dir: 
         raise Stop(f"This software has no 'k9' in its name, so it can't do SSH:\n  {image}\n"
                    "I changed nothing. The switch needs a k9 software image first.")
     if not model.startswith("WS-C2960X"):
-        if not ask_yes(ask, "This doesn't look like a 2960X. Continue anyway?"):
+        if ask is None:
+            say("      Note: this doesn't look like a 2960X.")
+        elif not ask_yes(ask, "This doesn't look like a 2960X. Continue anyway?"):
             raise Cancelled("Nothing was changed.")
 
     step(4, "Saving a backup",
@@ -868,7 +887,23 @@ def configure(con: Console, s: Settings, passwords: Passwords, ask, backup_dir: 
                        con.command("show crypto key mypubkey rsa"))
     path = save_backup(running, backup_dir, now.hostname)
     say(f"      Saved to {path}\n      Keep it private: it can contain scrambled passwords.")
-    check_no_blockers(running, s.username)
+    check_no_blockers(running, username)
+    return now
+
+
+def check_only(con: Console, username: str, passwords: Passwords, backup_dir: Path,
+               boot_timeout: float) -> None:
+    now = look(con, username, passwords, None, backup_dir, boot_timeout)
+    say(f"\nCHECK PASSED. I only read from the switch and changed nothing.\n"
+        f"  Hostname:  {now.hostname or '(none)'}\n"
+        f"  Domain:    {now.domain or '(none)'}\n"
+        f"  Vlan1 IP:  {now.vlan1_ip or '(none)'}\n"
+        f"  RSA keys:  {', '.join(now.keys) or '(none)'}")
+
+
+def configure(con: Console, s: Settings, passwords: Passwords, ask, backup_dir: Path,
+              boot_timeout: float) -> None:
+    now = look(con, s.username, passwords, ask, backup_dir, boot_timeout)
 
     step(5, "Showing you the changes", "Nothing has been changed so far.")
     new_key = set_ip = True
@@ -896,7 +931,9 @@ def configure(con: Console, s: Settings, passwords: Passwords, ask, backup_dir: 
         raise Cancelled("Nothing was changed.")
 
     step(6, "Applying the changes", "One command at a time, checking the answer to each.")
-    log_in()  # the switch may have logged us out while waiting for the yes
+    # The switch may have logged us out while waiting for the yes.
+    con.to_privileged(s.username, passwords, ask, boot_timeout)
+    con.command("terminal length 0")
     con.hosts.add(s.hostname)
     replace_question = re.compile(r"replace them\?\s*\[yes/no\]:?$", re.I)
     done = []
@@ -1024,6 +1061,8 @@ def parse_args(argv):
     parser.add_argument("--make-password-file", action="store_true",
                         help="create an empty password file for you to fill in, and exit")
     parser.add_argument("--dry-run", action="store_true", help="print the commands without sending them")
+    parser.add_argument("--check", action="store_true",
+                        help="connect and read only: check the switch, save a backup, change nothing")
     parser.add_argument("--port", help="COM port, such as COM3")
     parser.add_argument("--hostname")
     parser.add_argument("--domain")
@@ -1049,13 +1088,20 @@ def main(argv=None, open_port=open_serial, ask=None, clock=time.monotonic) -> in
         if args.list_ports:
             show_ports()
             return 0
-        if not interactive and not args.dry_run:
+        if not interactive and not args.dry_run and not (args.check and args.port):
             raise Stop("A real run needs you at the keyboard, because it waits for your yes. "
                        "Run this in your own PowerShell window.")
         if args.dry_run:
             dry_run(get_settings(args, ask, interactive), args.port, args.password_file)
             return 0
         port_name = args.port or choose_port(ask)
+        if args.check:
+            username = check_username(args.username) if args.username else ""
+            passwords = load_passwords(args.password_file, required=False)
+            say(f"CHECK ONLY: nothing will be changed.\nOpening {port_name} at 9600 baud.")
+            port = open_port(port_name)
+            check_only(Console(port, clock), username, passwords, args.backup_dir, args.boot_timeout)
+            return 0
         settings = get_settings(args, ask, interactive)
         passwords = load_passwords(args.password_file)
         say(f"Opening {port_name} at 9600 baud.")

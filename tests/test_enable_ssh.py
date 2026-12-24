@@ -110,6 +110,13 @@ class StartingStates(SwitchTest):
             with self.subTest(start):
                 self.assert_configured(self.run_script(FakeSwitch(start)))
 
+    def test_idle_console_needs_several_enters(self):
+        for start in ("press_return", "user"):
+            with self.subTest(start):
+                switch = FakeSwitch(start, sleepy=4)
+                self.assertEqual(self.run_script(switch, extra=["--check"]).code, 0)
+                self.assertLess(switch.now, 25)
+
     def test_half_typed_command_is_not_run(self):
         switch = FakeSwitch("priv")
         switch.line = "reload"
@@ -185,15 +192,20 @@ class StartingStates(SwitchTest):
 
 
 class Interruptions(SwitchTest):
-    def test_log_messages_everywhere(self):
-        for sync in (False, True):
-            for seed in range(150):
-                with self.subTest(sync=sync, seed=seed):
-                    switch = FakeSwitch("dialog", noise=0.08, sync=sync, seed=seed, boot_seconds=30)
-                    result = self.run_script(switch)
-                    self.assert_configured(result)
-                    backup = next(iter(sorted((self.folder / "backups").iterdir())[-1:])).read_text()
-                    self.assertNotRegex(backup, r"%[A-Z]+-\d-")
+    def log_messages_everywhere(self, sync):
+        for seed in range(150):
+            with self.subTest(sync=sync, seed=seed):
+                switch = FakeSwitch("dialog", noise=0.08, sync=sync, seed=seed, boot_seconds=30)
+                result = self.run_script(switch)
+                self.assert_configured(result)
+                backup = sorted((self.folder / "backups").iterdir())[-1].read_text()
+                self.assertNotRegex(backup, r"%[A-Z]+-\d-")
+
+    def test_log_messages_plain(self):
+        self.log_messages_everywhere(sync=False)
+
+    def test_log_messages_with_logging_synchronous(self):
+        self.log_messages_everywhere(sync=True)
 
     def test_long_restart_message_after_prompt(self):
         self.assert_configured(self.run_script(FakeSwitch("press_return", restart_log=True)))
@@ -355,6 +367,32 @@ class RunningTwice(SwitchTest):
         switch = FakeSwitch("dialog")
         self.assert_configured(self.run_script(switch))
         self.assert_configured(self.run_script(switch))
+
+
+class ReadOnlyCheck(SwitchTest):
+    READS = {"enable", *enable_ssh.READ_COMMANDS}
+
+    def test_blank_switch_without_passwords(self):
+        self.write_passwords(enable="", ssh="")
+        for start in ("dialog", "press_return", "user", "priv"):
+            with self.subTest(start):
+                result = self.run_script(FakeSwitch(start), extra=["--check"])
+                self.assertEqual(result.code, 0, result.text)
+                self.assertIn("CHECK PASSED", result.text)
+                self.assertLessEqual(set(result.switch.received), self.READS)
+                self.assertEqual(result.questions, [])
+
+    def test_passwords_are_used_when_present(self):
+        result = self.run_script(FakeSwitch("user", enable_secret=ENABLE_PW), extra=["--check"])
+        self.assertEqual(result.code, 0, result.text)
+
+    def test_stops_clearly_when_a_password_is_needed(self):
+        self.write_passwords(enable="", ssh="")
+        for switch in (FakeSwitch("user", enable_secret="x"), FakeSwitch("username", users={"a": "b"}),
+                       FakeSwitch("dialog", setup_secret=True)):
+            result = self.run_script(switch, extra=["--check"])
+            self.assertEqual(result.code, 1, result.text)
+            self.assertLessEqual(set(switch.received), self.READS)
 
 
 class DryRunAndInputs(SwitchTest):

@@ -16,8 +16,8 @@ and why. Explain a term such as "enable mode" or "VLAN" the first time it comes 
   don't use it; suggest choosing a different one.
 - **The user types the final `yes`.** A real run stops at a question that only they answer. Don't
   pipe in an answer or work around the keyboard check.
-- **No real run until the user says so in chat.** Listing ports and dry runs are fine: neither opens
-  the port.
+- **Nothing touches the switch until the user says so in chat.** Listing ports and dry runs are fine:
+  neither opens the port. `--check` does connect, but only reads.
 - **Never erase the configuration, delete files or reload the switch**, and don't suggest it as a fix.
 - Backups contain scrambled passwords. Don't paste them into chat.
 
@@ -45,12 +45,19 @@ In the commands below, `<script>` is the full path to `scripts/enable_ssh.py` in
    python <script> --dry-run --port COM5 --hostname SW1 --domain lab.local --username admin --ip 192.168.10.1 --mask 255.255.255.0
    ```
 
-6. **Real run, once the user says go.** Have them close PuTTY and connect the cable to the switch port
-   marked CONSOLE. Use the same command without `--dry-run`. It needs a window the user can type in:
+6. **Read-only check, once the user says go.** Have them close PuTTY and connect the cable to the switch
+   port marked CONSOLE. This finds the switch's state, checks for k9 and saves a backup, but changes
+   nothing. On a blank switch it works before the passwords are filled in.
+
+   ```powershell
+   python <script> --check --port COM5
+   ```
+
+7. **Real run.** Use the dry run's command without `--dry-run`. It needs a window the user can type in:
    start it in the app's Terminal panel if you have a tool for that, otherwise give them the command
    for their own PowerShell window. They read the list of changes and type `yes`.
 
-7. **Test the login.** The script prints these steps with the right values; walk the user through them:
+8. **Test the login.** The script prints these steps with the right values; walk the user through them:
    - Connect an Ethernet cable from the laptop to any normal switch port.
    - Give the laptop's Ethernet adapter a free address in the same subnet, such as 192.168.10.2, mask
      255.255.255.0, gateway blank. Settings > Network & internet > Ethernet > IP assignment > Edit >
@@ -76,7 +83,7 @@ the command that caused it and doesn't save.
 |---|---|
 | No COM ports found | Plug the cable in again. In Device Manager, a yellow warning sign means it needs a driver. |
 | Port in use | Close PuTTY or any other window using the port. |
-| Switch sends nothing | Check power, the CONSOLE port and the COM number. If the SYST light is blinking, it is still starting. |
+| Switch sends nothing | An idle console needs a few Enters to wake up; the script presses several. If it stays silent, check power, the CONSOLE port and the COM number. If the SYST light is blinking, it is still starting. |
 | Unreadable characters | The console speed isn't 9600, or it is the wrong COM port. |
 | Existing enable password is different | Put the switch's current one in the password file. |
 | No k9 in the software name | This software can't do SSH. The switch needs a k9 image first. |

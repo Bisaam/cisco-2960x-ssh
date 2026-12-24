@@ -38,7 +38,7 @@ class FakeSwitch:
                  vlan_ip="", vlan_mask="", extra_config="", boot_seconds=0.0, setup_secret=False,
                  noise=0.0, sync=False, seed=1, replies=None, drop_letters=0, broken_save=False,
                  ignore=(), old_key_question=False, restart_log=False, overwrite_question=False,
-                 clock=None):
+                 sleepy=0, clock=None):
         self.hostname, self.domain, self.enable_secret = hostname, domain, enable_secret
         self.users, self.console_password = dict(users or {}), console_password
         self.image, self.software, self.model = image, software, model
@@ -55,6 +55,7 @@ class FakeSwitch:
         self.broken_save, self.ignore = broken_save, ignore
         self.old_key_question, self.restart_log = old_key_question, restart_log
         self.overwrite_question = overwrite_question
+        self.sleepy = sleepy                    # ignore this many Enters before waking up
         self.saved = None                       # copy of the settings, once saved
         self.received: list[str] = []           # every command that was entered
         self.real_clock = clock
@@ -167,6 +168,9 @@ class FakeSwitch:
 
     def _key(self, letter):
         if self.mode in ("boot", "dead"):
+            return
+        if self.sleepy:
+            self.sleepy -= letter == "\r"
             return
         if self.mode == "garbage":
             self._out("\xf8\x80\xfe\xe6\x98\xf8")
