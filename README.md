@@ -7,28 +7,39 @@ the script also works on its own.
 It sets the hostname, admin password, domain name, a 2048-bit RSA key, SSH version 2, one user, and an
 IP address on VLAN 1. Remote login then accepts SSH only, so Telnet stops working.
 
-> **Status:** the read-only check works on a real WS-C2960X-48LPD-L with software 15.0(2a)EX5. Making
-> the changes has only been tested against the simulated switch in `tests/` so far.
+> **Status:** the full setup has run successfully on one real switch: a blank WS-C2960X-48LPD-L with
+> software 15.0(2a)EX5. Other situations, such as a switch that is already configured, have only been
+> tested with the simulated switch in `tests/`.
 
 ## What you need
 
-- Windows with Python 3.10 or newer (tested with 3.12) and Git
+- Windows with [Python](https://www.python.org/downloads/) 3.10 or newer (tested with 3.12)
 - A console cable. The settings are 9600 baud, 8 data bits, no parity, 1 stop bit, no flow control
 - A Catalyst 2960X whose software name contains `k9`. Other versions can't do SSH
+- Optional: [Claude Code](https://claude.com/claude-code), to be guided through it
 
 ## Install
 
+In PowerShell, download the project with [Git](https://git-scm.com/downloads):
+
 ```powershell
-git clone https://github.com/Bisaam/cisco-2960x-ssh.git "$HOME\.claude\skills\cisco-2960x-ssh"
+git clone https://github.com/Bisaam/cisco-2960x-ssh.git
 ```
 
 ```powershell
-cd "$HOME\.claude\skills\cisco-2960x-ssh"
+cd cisco-2960x-ssh
 ```
 
 ```powershell
-python -m pip install -r requirements.txt
+python install.py
 ```
+
+No Git? Choose **Code > Download ZIP** on the GitHub page, extract it, open PowerShell in the extracted
+folder and run `python install.py`.
+
+The installer adds pyserial, copies the skill to `~/.claude/skills/cisco-2960x-ssh`, and runs the tests
+against a simulated switch. It doesn't touch your COM ports. To update later, run `git pull` and
+`python install.py` again.
 
 ## Use it with Claude Code
 
@@ -36,6 +47,8 @@ Start a new session and ask: *"Enable SSH on my Cisco 2960X."* Claude asks for t
 dry run, and guides you from there.
 
 ## Use it on its own
+
+Run these from the project folder.
 
 1. Create the password file, then open it with the `notepad` command that is printed and fill it in:
 
@@ -101,6 +114,7 @@ python scripts\enable_ssh.py --port socket://127.0.0.1:2960
 | File | Purpose |
 |---|---|
 | `SKILL.md` | Instructions for Claude, and troubleshooting |
+| `install.py` | Installs the skill and pyserial, then runs the tests |
 | `scripts/enable_ssh.py` | The script that talks to the switch |
 | `tests/fake_switch.py` | The simulated switch |
 | `tests/test_enable_ssh.py` | The tests |

@@ -53,9 +53,11 @@ In the commands below, `<script>` is the full path to `scripts/enable_ssh.py` in
    python <script> --check --port COM5
    ```
 
-7. **Real run.** Use the dry run's command without `--dry-run`. It needs a window the user can type in:
+7. **Real run.** Use the dry run's command without `--dry-run`. Keep every option filled in, so the
+   user only has to read the list of changes and type `yes`. It needs a window the user can type in:
    start it in the app's Terminal panel if you have a tool for that, otherwise give them the command
-   for their own PowerShell window. They read the list of changes and type `yes`.
+   for their own PowerShell window. If the script warns that a password is easy to guess, explain why
+   that matters; keeping it is the user's choice.
 
 8. **Test the login.** The script prints these steps with the right values; walk the user through them:
    - Connect an Ethernet cable from the laptop to any normal switch port.
