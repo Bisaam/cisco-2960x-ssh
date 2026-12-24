@@ -419,6 +419,19 @@ class DryRunAndInputs(SwitchTest):
                 if bad:
                     self.assertNotIn(bad, result.text)
 
+    def test_password_that_is_also_a_name(self):
+        for enable, ssh, variable in (("SW1", SSH_PW, enable_ssh.ENABLE_VAR),
+                                      (ENABLE_PW, "Admin", enable_ssh.SSH_VAR),
+                                      (ENABLE_PW, "lab", enable_ssh.SSH_VAR)):
+            with self.subTest(variable):
+                self.write_passwords(enable, ssh)
+                result = self.run_script(FakeSwitch("user"))
+                self.assertEqual((result.code, result.opened), (1, []))
+                self.assertIn(f"Too easy to guess: {variable} is", result.text)
+                dry = self.run_script(FakeSwitch("user"), extra=["--dry-run"])
+                self.assertIn("Too easy to guess", dry.text)
+                self.assertIn("hostname SW1", dry.text)
+
     def test_file_formats(self):
         for encoding in ("utf-8", "utf-8-sig", "utf-16"):
             with self.subTest(encoding):

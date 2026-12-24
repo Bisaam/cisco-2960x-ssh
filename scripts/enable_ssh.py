@@ -225,6 +225,21 @@ def load_passwords(path: Path, required: bool = True) -> Passwords:
     return Passwords(found[ENABLE_VAR], found[SSH_VAR], found[CONSOLE_VAR])
 
 
+def check_not_a_name(passwords: Passwords, s: Settings, path: Path) -> None:
+    """Refuse a password that can be read off the switch's own names.
+
+    It would be the first guess of anyone trying to get in. Masking it on screen would
+    also blank out the name, which gives the password away.
+    """
+    names = " ".join((s.hostname, s.domain, s.username)).lower()
+    bad = [variable for variable, value in ((ENABLE_VAR, passwords.enable), (SSH_VAR, passwords.ssh))
+           if value.lower() in names]
+    if bad:
+        raise Stop(f"Too easy to guess: {' and '.join(bad)} is the same as, or part of, the hostname, "
+                   f"domain name or username. Choose a different password here, save, and run this "
+                   f"again:\n  {path}")
+
+
 def make_password_file(path: Path) -> None:
     if path.exists():
         say(f"The password file already exists, so I left it alone:\n  {path}")
@@ -811,10 +826,11 @@ def dry_run(s: Settings, port_name: str, password_file: Path) -> None:
     say(f"Port: {port_name or '(not chosen yet)'}, 9600 baud, 8 data bits, no parity, 1 stop bit, "
         "no flow control")
     try:
-        load_passwords(password_file)
+        check_not_a_name(load_passwords(password_file), s, password_file)
         say("Passwords: found, and the switch will accept their format.")
     except Stop as problem:
         say(f"Passwords: not ready (fine for a dry run).\n{problem}")
+    _secrets.clear()  # nothing below contains a password, so nothing needs masking
     say("\nFirst, commands that only read:")
     say("        enable")
     for text in READ_COMMANDS:
@@ -1104,6 +1120,7 @@ def main(argv=None, open_port=open_serial, ask=None, clock=time.monotonic) -> in
             return 0
         settings = get_settings(args, ask, interactive)
         passwords = load_passwords(args.password_file)
+        check_not_a_name(passwords, settings, args.password_file)
         say(f"Opening {port_name} at 9600 baud.")
         port = open_port(port_name)
         configure(Console(port, clock), settings, passwords, ask, args.backup_dir, args.boot_timeout)
