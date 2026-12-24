@@ -225,19 +225,27 @@ def load_passwords(path: Path, required: bool = True) -> Passwords:
     return Passwords(found[ENABLE_VAR], found[SSH_VAR], found[CONSOLE_VAR])
 
 
-def check_not_a_name(passwords: Passwords, s: Settings, path: Path) -> None:
-    """Refuse a password that can be read off the switch's own names.
+def check_not_a_name(passwords: Passwords, s: Settings, path: Path, ask=None) -> None:
+    """Warn about a password that can be read off the switch's own names.
 
-    It would be the first guess of anyone trying to get in. Masking it on screen would
-    also blank out the name, which gives the password away.
+    It would be the first guess of anyone trying to get in. The person can accept that.
+    With nobody to ask (a dry run), it only reports the problem.
     """
     names = " ".join((s.hostname, s.domain, s.username)).lower()
-    bad = [variable for variable, value in ((ENABLE_VAR, passwords.enable), (SSH_VAR, passwords.ssh))
-           if value.lower() in names]
-    if bad:
-        raise Stop(f"Too easy to guess: {' and '.join(bad)} is the same as, or part of, the hostname, "
-                   f"domain name or username. Choose a different password here, save, and run this "
-                   f"again:\n  {path}")
+    bad = {variable: value for variable, value in ((ENABLE_VAR, passwords.enable), (SSH_VAR, passwords.ssh))
+           if value.lower() in names}
+    if not bad:
+        return
+    warning = ("Easy to guess: the password in " + " and in ".join(bad) + " is the same as, or part of, "
+               f"the hostname, domain name or username.\nTo change it, edit and save this file:\n  {path}")
+    if ask is None:
+        raise Stop(warning)
+    say(f"\nWARNING. {warning}")
+    if not ask_yes(ask, "Use it anyway?"):
+        raise Cancelled("Nothing was changed. Save a different password, then run this again.")
+    # Masking these would blank out the names too, and make the list of changes unreadable.
+    # The commands that carry a password still show ******** in its place.
+    _secrets.difference_update(bad.values())
 
 
 def make_password_file(path: Path) -> None:
@@ -829,7 +837,7 @@ def dry_run(s: Settings, port_name: str, password_file: Path) -> None:
         check_not_a_name(load_passwords(password_file), s, password_file)
         say("Passwords: found, and the switch will accept their format.")
     except Stop as problem:
-        say(f"Passwords: not ready (fine for a dry run).\n{problem}")
+        say(f"Passwords: need attention (fine for a dry run).\n{problem}")
     _secrets.clear()  # nothing below contains a password, so nothing needs masking
     say("\nFirst, commands that only read:")
     say("        enable")
@@ -1120,7 +1128,7 @@ def main(argv=None, open_port=open_serial, ask=None, clock=time.monotonic) -> in
             return 0
         settings = get_settings(args, ask, interactive)
         passwords = load_passwords(args.password_file)
-        check_not_a_name(passwords, settings, args.password_file)
+        check_not_a_name(passwords, settings, args.password_file, ask)
         say(f"Opening {port_name} at 9600 baud.")
         port = open_port(port_name)
         configure(Console(port, clock), settings, passwords, ask, args.backup_dir, args.boot_timeout)

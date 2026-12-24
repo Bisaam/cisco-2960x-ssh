@@ -425,12 +425,22 @@ class DryRunAndInputs(SwitchTest):
                                       (ENABLE_PW, "lab", enable_ssh.SSH_VAR)):
             with self.subTest(variable):
                 self.write_passwords(enable, ssh)
-                result = self.run_script(FakeSwitch("user"))
-                self.assertEqual((result.code, result.opened), (1, []))
-                self.assertIn(f"Too easy to guess: {variable} is", result.text)
+                result = self.run_script(FakeSwitch("user"), {"Use it anyway": "no"})
+                self.assertEqual((result.code, result.opened), (3, []))
+                self.assertIn(f"the password in {variable} is the same as", result.text)
                 dry = self.run_script(FakeSwitch("user"), extra=["--dry-run"])
-                self.assertIn("Too easy to guess", dry.text)
+                self.assertIn("Easy to guess", dry.text)
                 self.assertIn("hostname SW1", dry.text)
+
+    def test_accepting_a_password_that_is_also_a_name(self):
+        self.write_passwords("SW1", "admin")
+        result = self.run_script(FakeSwitch("user"))
+        self.assertEqual(result.code, 0, result.text)
+        self.assertEqual((result.switch.enable_secret, result.switch.users), ("SW1", {"admin": "admin"}))
+        for text in ("hostname SW1", "enable secret ********", "username admin privilege 15 secret ********"):
+            self.assertIn(text, result.text)
+        self.assertNotIn("secret SW1", result.text)
+        self.assertNotIn("secret admin", result.text)
 
     def test_file_formats(self):
         for encoding in ("utf-8", "utf-8-sig", "utf-16"):
