@@ -1,0 +1,7 @@
+# Never upload passwords or switch backups
+*.env
+*.cfg
+backups/
+
+__pycache__/
+.venv/
