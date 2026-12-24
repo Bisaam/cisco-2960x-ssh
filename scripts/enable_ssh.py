@@ -1004,6 +1004,16 @@ def configure(con: Console, s: Settings, passwords: Passwords, ask, backup_dir: 
     print_next_steps(s.username, final_ip, final_mask)
 
 
+def ssh_command(username: str, ip: str) -> str:
+    """The switch only offers older algorithms, which today's ssh leaves out unless asked.
+
+    The last two are needed for older switch software, such as 15.0(2a)EX5. "+" adds an
+    algorithm to the normal ones, so newer software still gets something better.
+    """
+    return ('ssh "-oKexAlgorithms=+diffie-hellman-group14-sha1" "-oHostKeyAlgorithms=+ssh-rsa" '
+            f'"-oCiphers=+aes256-cbc" "-oMACs=+hmac-sha1" {username}@{ip}')
+
+
 def print_next_steps(username: str, ip: str, mask: str) -> None:
     say(f"""
 DONE. SSH is set up. Now test it from your laptop:
@@ -1015,7 +1025,7 @@ DONE. SSH is set up. Now test it from your laptop:
  3. In PowerShell, check that the switch answers:
       ping {ip}
  4. Then log in. Type yes if asked to trust the switch, then your SSH password:
-      ssh "-oKexAlgorithms=+diffie-hellman-group14-sha1" "-oHostKeyAlgorithms=+ssh-rsa" {username}@{ip}""")
+      {ssh_command(username, ip)}""")
 
 
 # ---------------------------------------------------------------- questions and options

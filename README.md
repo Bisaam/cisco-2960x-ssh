@@ -74,7 +74,14 @@ Run these from the project folder.
    python scripts\enable_ssh.py
    ```
 
-At the end it prints how to connect your laptop and log in. `--help` lists all options, and
+At the end it prints how to connect your laptop and log in. The login command is long because this
+switch only offers older SSH algorithms, which today's `ssh` leaves out unless you name them:
+
+```powershell
+ssh "-oKexAlgorithms=+diffie-hellman-group14-sha1" "-oHostKeyAlgorithms=+ssh-rsa" "-oCiphers=+aes256-cbc" "-oMACs=+hmac-sha1" admin@192.168.10.1
+```
+
+`--help` lists all options, and
 [SKILL.md](SKILL.md) has a troubleshooting table.
 
 ## Safety

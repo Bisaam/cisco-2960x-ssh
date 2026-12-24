@@ -2,6 +2,8 @@
 """Tests against a pretend switch. No COM port is ever opened.
 
 Run with:  python test_enable_ssh.py
+That runs every test, several at a time. Add a name to run only part of them, for example
+python test_enable_ssh.py RunningTwice
 """
 from __future__ import annotations
 
@@ -11,7 +13,9 @@ import os
 import re
 import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -96,6 +100,9 @@ class SwitchTest(unittest.TestCase):
         self.assertEqual((switch.vlan["ip"], switch.vlan["up"]), (ip, True))
         self.assertIsNotNone(switch.saved)
         self.assertIn("DONE", result.text)
+        for option in ("KexAlgorithms=+diffie-hellman-group14-sha1", "HostKeyAlgorithms=+ssh-rsa",
+                       "Ciphers=+aes256-cbc", "MACs=+hmac-sha1"):
+            self.assertIn(f'"-o{option}"', result.text)
 
     def assert_untouched(self, result):
         self.assertNotEqual(result.code, 0, result.text)
@@ -192,8 +199,8 @@ class StartingStates(SwitchTest):
 
 
 class Interruptions(SwitchTest):
-    def log_messages_everywhere(self, sync):
-        for seed in range(150):
+    def log_messages_everywhere(self, sync, seeds):
+        for seed in seeds:
             with self.subTest(sync=sync, seed=seed):
                 switch = FakeSwitch("dialog", noise=0.08, sync=sync, seed=seed, boot_seconds=30)
                 result = self.run_script(switch)
@@ -201,11 +208,18 @@ class Interruptions(SwitchTest):
                 backup = sorted((self.folder / "backups").iterdir())[-1].read_text()
                 self.assertNotRegex(backup, r"%[A-Z]+-\d-")
 
-    def test_log_messages_plain(self):
-        self.log_messages_everywhere(sync=False)
+    # 300 different runs, in four parts so they can run side by side.
+    def test_log_messages_1(self):
+        self.log_messages_everywhere(False, range(75))
 
-    def test_log_messages_with_logging_synchronous(self):
-        self.log_messages_everywhere(sync=True)
+    def test_log_messages_2(self):
+        self.log_messages_everywhere(False, range(75, 150))
+
+    def test_log_messages_logging_synchronous_1(self):
+        self.log_messages_everywhere(True, range(75))
+
+    def test_log_messages_logging_synchronous_2(self):
+        self.log_messages_everywhere(True, range(75, 150))
 
     def test_long_restart_message_after_prompt(self):
         self.assert_configured(self.run_script(FakeSwitch("press_return", restart_log=True)))
@@ -491,5 +505,27 @@ class DryRunAndInputs(SwitchTest):
             self.assertIsNone(re.match(enable_ssh.FORBIDDEN_RE, cmd))
 
 
+def run_one(name):
+    suite = unittest.defaultTestLoader.loadTestsFromName(name, sys.modules[__name__])
+    result = unittest.TextTestRunner(stream=io.StringIO()).run(suite)
+    return result.testsRun, [f"FAILED: {test}\n{text}" for test, text in result.failures + result.errors]
+
+
+def run_all() -> int:
+    start = time.monotonic()
+    loader = unittest.defaultTestLoader
+    names = [f"{case.__name__}.{test}" for case in SwitchTest.__subclasses__()
+             for test in loader.getTestCaseNames(case)]
+    names.sort(key=lambda name: "log_messages" not in name)  # the slow ones first
+    with ProcessPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+        results = list(pool.map(run_one, names))
+    problems = [text for _, texts in results for text in texts]
+    print("\n".join(problems + [f"Ran {sum(count for count, _ in results)} tests in "
+                                f"{time.monotonic() - start:.0f}s", "FAILED" if problems else "OK"]))
+    return 1 if problems else 0
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) > 1:
+        unittest.main()
+    sys.exit(run_all())

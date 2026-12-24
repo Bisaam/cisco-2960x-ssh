@@ -68,7 +68,7 @@ In the commands below, `<script>` is the full path to `scripts/enable_ssh.py` in
    - Log in from PowerShell. The options are needed because this switch only offers older algorithms:
 
      ```powershell
-     ssh "-oKexAlgorithms=+diffie-hellman-group14-sha1" "-oHostKeyAlgorithms=+ssh-rsa" admin@192.168.10.1
+     ssh "-oKexAlgorithms=+diffie-hellman-group14-sha1" "-oHostKeyAlgorithms=+ssh-rsa" "-oCiphers=+aes256-cbc" "-oMACs=+hmac-sha1" admin@192.168.10.1
      ```
 
 ## What the script does
@@ -90,7 +90,7 @@ the command that caused it and doesn't save.
 | Existing enable password is different | Put the switch's current one in the password file. |
 | No k9 in the software name | This software can't do SSH. The switch needs a k9 image first. |
 | Ping fails | Wait 30 seconds after connecting. Check the laptop's address and that the switch port is in VLAN 1. Turn Wi-Fi off if it also uses 192.168.10.x. |
-| `no matching cipher found` | Add `"-oCiphers=+aes128-cbc,3des-cbc"` to the ssh command. |
+| `no matching cipher found` or `no matching MAC found` | Use the full command from step 8, including `-oCiphers` and `-oMACs`. |
 | `no matching key exchange method` | Use `"-oKexAlgorithms=+diffie-hellman-group14-sha1,diffie-hellman-group1-sha1"`. |
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | Expected after replacing the RSA keys: `ssh-keygen -R <ip>`, then log in again. If the keys weren't replaced, stop and check the address belongs to this switch. |
 | `Permission denied` | Check the username and SSH password, then run the script again to set the password. |

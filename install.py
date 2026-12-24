@@ -61,7 +61,7 @@ def main() -> int:
     if args.skip_tests:
         print("\n[3/3] Skipping the tests")
     else:
-        print("\n[3/3] Testing with a simulated switch (about half a minute)", flush=True)
+        print("\n[3/3] Testing with a simulated switch (usually under a minute)", flush=True)
         if not run("-B", str(target / "tests" / "test_enable_ssh.py")):
             print("Some tests failed, so don't use this on a real switch yet.")
             return 1
